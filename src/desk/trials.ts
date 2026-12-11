@@ -9,6 +9,8 @@ export interface Tryout {
   layer: Layer;
   piece: number;
   fingerprint: string;
+  /** 多朝向原件采用的朝向序号（普通层文件省略）。 */
+  pose?: number;
 }
 
 interface Refusal {
@@ -26,7 +28,7 @@ export interface Outcome {
 }
 
 function readTryout(entry: Tryout, previous: number) {
-  const {index, participant, kind, layer, piece, fingerprint} = entry;
+  const {index, participant, kind, layer, piece, fingerprint, pose} = entry;
   if (!Number.isInteger(index) || index <= previous || index > 1_000_000
       || !/^[a-z][a-z0-9-]{0,31}$/.test(participant)
       || !(['place','remove','review'] as const).includes(kind)
@@ -34,7 +36,15 @@ function readTryout(entry: Tryout, previous: number) {
       || !/^[0-9a-f]{64}$/.test(fingerprint)) {
     throw new RangeError('试贴记录格式或次序不符');
   }
-  return {index, participant, kind, layer, piece, fingerprint};
+  let normalizedPose: number | undefined;
+  if (pose !== undefined) {
+    if (!Number.isInteger(pose) || pose < 0 || pose > 63) {
+      throw new RangeError('试贴记录的摆放朝向序号无效');
+    }
+    normalizedPose = pose;
+  }
+  return {index, participant, kind, layer, piece, fingerprint,
+    ...(normalizedPose !== undefined ? {pose: normalizedPose} : {})};
 }
 
 export function verifyTryout(plan: Assembly, participant: string, log: Tryout[]): Outcome {

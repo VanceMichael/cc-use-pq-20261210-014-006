@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { openSheet, type Sheet } from '../sheet.js';
+import type { Sheet } from '../sheet.js';
+import { parseLayerFile, projectOrientedPiece, type OrientationSheet } from '../orientation.js';
 
 export const LAYERS = ['A', 'B', 'C'] as const;
 export type Layer = typeof LAYERS[number];
@@ -22,6 +23,8 @@ interface Arrival {
 
 interface Admitted extends Arrival {
   sheet: Sheet;
+  /** 多朝向新来件存在时，保留完整朝向资料；sheet 是默认朝向的投影。 */
+  oriented?: OrientationSheet;
 }
 
 type Problem = 'damaged' | 'claim-mismatch' | 'same-serial-conflict' | 'edition-conflict';
@@ -98,8 +101,25 @@ export function acceptDeliveries(envelopes: readonly Envelope[], edition: number
     }
     const {info, raw} = options[0]!;
     let sheet: Sheet;
+    let oriented: OrientationSheet | undefined;
+    let parsedEdition: number;
+    let parsedLayer: Layer;
     try {
-      sheet = openSheet(raw);
+      const parsed = parseLayerFile(raw);
+      if (parsed.kind === 'oriented') {
+        oriented = parsed.sheet;
+        parsedEdition = oriented.edition;
+        parsedLayer = oriented.layer;
+        sheet = {
+          edition: oriented.edition,
+          layer: oriented.layer,
+          pieces: oriented.pieces.map(projectOrientedPiece),
+        };
+      } else {
+        sheet = parsed.sheet;
+        parsedEdition = sheet.edition;
+        parsedLayer = sheet.layer;
+      }
     } catch (error) {
       if (!(error instanceof RangeError)) {
         throw error;
@@ -107,12 +127,12 @@ export function acceptDeliveries(envelopes: readonly Envelope[], edition: number
       issues.push({...info, code: 'damaged', description: error.message});
       continue;
     }
-    if (sheet.layer !== info.claimedLayer || sheet.edition !== info.claimedEdition) {
+    if (parsedLayer !== info.claimedLayer || parsedEdition !== info.claimedEdition) {
       issues.push({...info, code: 'claim-mismatch', description: '凭条与层文件内的版号或层次不符'});
-    } else if (sheet.edition !== edition) {
+    } else if (parsedEdition !== edition) {
       oldEditions.push(info);
     } else {
-      (candidates[sheet.layer] ??= []).push({...info, sheet});
+      (candidates[parsedLayer] ??= []).push({...info, sheet, ...(oriented ? {oriented} : {})});
     }
   }
 

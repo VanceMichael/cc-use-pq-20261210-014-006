@@ -69,15 +69,36 @@ function bookedEnvelope(row: Envelope) {
     numberBuffer(row.raw.length,4),digest(row.raw),label,row.raw]);
 }
 
-function compareInputs(a: Envelope, b: Envelope) {
+export function compareInputs(a: Envelope, b: Envelope) {
   return a.serial.localeCompare(b.serial,'en') || a.claimedLayer.localeCompare(b.claimedLayer,'en')
     || a.claimedEdition-b.claimedEdition || Buffer.compare(a.raw,b.raw);
 }
 
-export function review(board: Board, inputs: Envelope[], participant: string, actions: Tryout[]) {
+export function poseChoicesFromActions(actions: readonly Tryout[]): Map<string, number> {
+  const poses = new Map<string, number>();
+  for (const entry of actions) {
+    if (!entry || entry.kind !== 'place' || !LAYERS.includes(entry.layer)
+        || !Number.isInteger(entry.piece) || entry.piece < 1 || entry.piece > 65535) {
+      continue;
+    }
+    if (entry.pose !== undefined && Number.isInteger(entry.pose) && entry.pose >= 0 && entry.pose <= 63) {
+      poses.set(entry.layer + '/' + entry.piece, entry.pose);
+    }
+  }
+  return poses;
+}
+
+export function review(board: Board, inputs: Envelope[], participant: string, actions: Tryout[],
+    options: {poses?: ReadonlyMap<string, number>} = {}) {
   const canonical = readBoard(board);
   const intake = acceptDeliveries(inputs, canonical.edition);
-  const plan = assemblyPlan(intake,canonical);
+  const poses = poseChoicesFromActions(actions);
+  if (options.poses) {
+    for (const [key, pose] of options.poses) {
+      poses.set(key, pose);
+    }
+  }
+  const plan = assemblyPlan(intake, canonical, {poses});
   return {board:canonical, intake, plan, outcome:verifyTryout(plan,participant,actions)};
 }
 
